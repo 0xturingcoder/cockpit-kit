@@ -226,7 +226,7 @@ Check whitespace before committing:
 git diff --check
 ```
 
-The GitHub Actions workflow runs `node --test` on Ubuntu and macOS with Node 20 and 22.
+The GitHub Actions workflow runs `node --test` on Ubuntu with Node 20 and 22.
 
 ## Documentation
 
