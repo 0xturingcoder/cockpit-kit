@@ -198,7 +198,7 @@ When writing or rendering pages, use the tokens (`var(--bg)`, `var(--surface)`, 
 
 ## External links
 
-Links to other sites open in a new tab with `rel="noopener noreferrer"`; links within the site stay in the same tab. The shared `cockpit-theme.js` applies this in the browser, including to links added after load, so pages need no extra markup. Links that already have a `target` or a `download` attribute are left alone. To keep an external link in the same tab, add `data-same-tab` to the link or any element around it.
+Links to other sites open in a new tab with `rel="noopener noreferrer"`; links within the site stay in the same tab. The shared `cockpit-theme.js` applies this in the browser, including to links added after load, so pages need no extra markup. Links with a `download` attribute or a `target` other than `_blank` are left alone. An external link that already has `target="_blank"` keeps that target and gets `noopener noreferrer` added to its `rel`, unless it has `download` or is opted out with `data-same-tab`. To keep an external link in the same tab, add `data-same-tab` to the link or any element around it, and do not give the link its own `target="_blank"`.
 
 Existing sites pick this up by replacing their copy of `cockpit-theme.js` with the current one from `skill/templates/cockpit-root/`. Pages that already load the script do not need to be re-rendered.
 

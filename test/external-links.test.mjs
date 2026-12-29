@@ -160,10 +160,78 @@ test('same-site links and other schemes are untouched', () => {
   ]) assertUntouched({ href });
 });
 
-test('download links and links with a target are untouched', () => {
+test('download links and links with a target other than _blank are untouched', () => {
   const href = 'https://example.com/file';
   assertUntouched({ href, download: '' });
-  for (const target of ['_self', '_blank', 'docs', '']) assertUntouched({ href, target });
+  assertUntouched({ href, download: '', target: '_blank' });
+  assertUntouched({ href: '/inbox/', target: '_blank' });
+  // U+212A lowercases to "k" but is not an ASCII match for it.
+  for (const target of ['_self', 'docs', '', '_blan\u212A']) assertUntouched({ href, target });
+});
+
+test('an existing target="_blank" is kept and gets noopener noreferrer', () => {
+  const href = 'https://example.com/';
+  for (const target of ['_blank', '_BLANK']) {
+    assert.deepEqual(processed({ href, target }), { href, target, rel: 'noopener noreferrer' });
+    assert.deepEqual(processed({ href, target, rel: 'nofollow' }), { href, target, rel: 'nofollow noopener noreferrer' });
+    assertUntouched({ href, target, rel: 'noopener noreferrer' });
+  }
+});
+
+test('data-same-tab is respected on links with target="_blank"', () => {
+  const attrs = { href: 'https://example.com/', target: '_blank', rel: 'nofollow' };
+  assertUntouched({ ...attrs, 'data-same-tab': '' });
+
+  const browser = fakeBrowser();
+  const section = browser.el('section', { 'data-same-tab': '' });
+  browser.body.append(section);
+  const link = browser.add(attrs, section);
+  browser.run();
+  browser.flush();
+  assert.deepEqual(attrsOf(link), attrs);
+  section.removeAttribute('data-same-tab');
+  browser.flush();
+  assert.deepEqual(attrsOf(link), { ...attrs, rel: 'nofollow noopener noreferrer' });
+  section.setAttribute('data-same-tab', '');
+  browser.flush();
+  assert.deepEqual(attrsOf(link), attrs);
+});
+
+test('later changes to an author-written target="_blank" link remove only the added rel', () => {
+  for (const target of ['_blank', '_BLANK']) {
+    for (const [name, value] of [['data-same-tab', ''], ['download', ''], ['href', '/inbox/'], ['target', '_self']]) {
+      const browser = fakeBrowser();
+      const attrs = { href: 'https://example.com/', target, rel: 'nofollow noopener' };
+      const link = browser.add(attrs);
+      browser.run();
+      browser.flush();
+      assert.equal(link.getAttribute('rel'), 'nofollow noopener noreferrer');
+      link.setAttribute(name, value);
+      browser.flush();
+      assert.deepEqual(attrsOf(link), { ...attrs, [name]: value }, `${target}: ${name}`);
+    }
+  }
+});
+
+test('a managed link later set to "_BLANK" keeps its target and rel', () => {
+  const browser = fakeBrowser();
+  const href = 'https://example.com/';
+  const link = browser.add({ href });
+  browser.run();
+  browser.flush();
+  link.setAttribute('target', '_BLANK');
+  browser.flush();
+  assert.deepEqual(attrsOf(link), { href, target: '_BLANK', rel: 'noopener noreferrer' });
+
+  link.setAttribute('data-same-tab', '');
+  browser.flush();
+  assert.deepEqual(attrsOf(link), { href, target: '_BLANK', 'data-same-tab': '' }, 'a target the page rewrote is kept on release');
+});
+
+test('rel is split on ASCII whitespace only', () => {
+  const rel = (value) => processed({ href: 'https://example.com/', rel: value }).rel;
+  assert.equal(rel('noopener\u00A0noreferrer'), 'noopener\u00A0noreferrer noopener noreferrer');
+  assert.equal(rel('noopener\t\n\f\r noreferrer'), 'noopener\t\n\f\r noreferrer');
 });
 
 test('data-same-tab opts out a link or everything inside an element', () => {
