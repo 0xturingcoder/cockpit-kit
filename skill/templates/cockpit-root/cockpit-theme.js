@@ -34,8 +34,10 @@
  * - Every <a href> to another http(s) origin gets target="_blank" and
  *   rel="noopener noreferrer" (merged into any existing rel). Links added
  *   after load are handled too.
+ * - An external link that already has target="_blank" (in any letter case)
+ *   keeps that target and gets the same rel tokens.
  * - Same-origin links, other schemes, links with a download attribute, and
- *   links that already have a target attribute are left alone.
+ *   links with any other existing target are left alone.
  * - Opt out with data-same-tab on the link or any ancestor.
  *
  * No network access, no dependencies, no cookies.
@@ -132,9 +134,10 @@
   if (window.__cockpitExternalLinks) return;
   window.__cockpitExternalLinks = true;
   var REL = ['noopener', 'noreferrer'];
-  /* Links changed here, mapped to the rel tokens we added. Lets a link go
-     back to normal if its href, download, target, or opt-out changes later,
-     without mistaking our own target="_blank" for one the author wrote. */
+  /* Links managed here, mapped to { added, ownTarget }: the rel tokens we
+     added, and whether we added the target. Lets a link go back to normal if
+     its href, download, target, or opt-out changes later, without removing a
+     target="_blank" the author wrote. */
   var managed = new window.WeakMap();
 
   function optedOut(link) {
@@ -156,20 +159,26 @@
     return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== window.location.origin;
   }
 
+  /* Target keywords are ASCII case-insensitive. */
+  function isBlank(link) {
+    return /^_blank$/i.test(link.getAttribute('target') || '');
+  }
+
+  /* rel is split on ASCII whitespace only, as in HTML. */
   function relTokens(link) {
-    return (link.getAttribute('rel') || '').split(/\s+/).filter(Boolean);
+    return (link.getAttribute('rel') || '').split(/[\t\n\f\r ]+/).filter(Boolean);
   }
 
   function lower(token) {
     return token.toLowerCase();
   }
 
-  /* Stops managing the link and removes the target and rel tokens we added. */
-  function release(link, added) {
+  /* Stops managing the link and removes only the target and rel tokens we added. */
+  function release(link, state) {
     managed.delete(link);
-    if (link.getAttribute('target') === '_blank') link.removeAttribute('target');
-    if (!added.length) return;
-    var kept = relTokens(link).filter(function (token) { return added.indexOf(lower(token)) < 0; });
+    if (state.ownTarget && isBlank(link)) link.removeAttribute('target');
+    if (!state.added.length) return;
+    var kept = relTokens(link).filter(function (token) { return state.added.indexOf(lower(token)) < 0; });
     if (kept.length) link.setAttribute('rel', kept.join(' '));
     else if (link.hasAttribute('rel')) link.removeAttribute('rel');
   }
@@ -177,26 +186,33 @@
   /* Writes only when something is missing, so the observer settles after
      seeing our own changes. */
   function update(link) {
-    var added = managed.get(link);
-    if (added && link.hasAttribute('target') && link.getAttribute('target') !== '_blank') {
-      release(link, added); /* The page chose its own target. */
+    var state = managed.get(link);
+    var hasTarget = link.hasAttribute('target');
+    if (hasTarget && !isBlank(link)) {
+      if (state) release(link, state); /* The page chose its own target. */
       return;
     }
-    if (!added && link.hasAttribute('target')) return;
+    /* We only write "_blank", so another spelling such as "_BLANK" is the page's. */
+    if (state && hasTarget && link.getAttribute('target') !== '_blank') state.ownTarget = false;
     if (link.hasAttribute('download') || !isExternal(link) || optedOut(link)) {
-      if (added) release(link, added);
+      if (state) release(link, state);
       return;
+    }
+    if (!state) {
+      state = { added: [], ownTarget: false };
+      managed.set(link, state);
     }
     var tokens = relTokens(link);
     var present = tokens.map(lower);
     var missing = REL.filter(function (token) { return present.indexOf(token) < 0; });
-    var next = (added || []).slice();
     for (var i = 0; i < missing.length; i += 1) {
-      if (next.indexOf(missing[i]) < 0) next.push(missing[i]);
+      if (state.added.indexOf(missing[i]) < 0) state.added.push(missing[i]);
     }
-    managed.set(link, next);
     if (missing.length) link.setAttribute('rel', tokens.concat(missing).join(' '));
-    if (!link.hasAttribute('target')) link.setAttribute('target', '_blank');
+    if (!hasTarget) {
+      state.ownTarget = true;
+      link.setAttribute('target', '_blank');
+    }
   }
 
   function process(node) {
