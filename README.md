@@ -196,6 +196,12 @@ The starter knowledge repo ships a light and a dark palette and a compact theme 
 
 When writing or rendering pages, use the tokens (`var(--bg)`, `var(--surface)`, `var(--ink)`, `var(--ink-soft)`, `var(--accent)`, `var(--rule)`, and so on) instead of literal colors so the page follows the theme. Add new color tokens to every theme block with the same name. To opt a page into the switcher, copy the `<head>` script tag and the `fieldset.theme-switch` markup (at the end of the `<nav>`) from a starter page; the stylesheet positions it. See the page contract for the full guidance.
 
+## External links
+
+Links to other sites open in a new tab with `rel="noopener noreferrer"`; links within the site stay in the same tab. The shared `cockpit-theme.js` applies this in the browser, including to links added after load, so pages need no extra markup. Links that already have a `target` or a `download` attribute are left alone. To keep an external link in the same tab, add `data-same-tab` to the link or any element around it.
+
+Existing sites pick this up by replacing their copy of `cockpit-theme.js` with the current one from `skill/templates/cockpit-root/`. Pages that already load the script do not need to be re-rendered.
+
 ## AI adapters
 
 Setup can install symlinked adapters. Each adapter symlink points at the kit's `skill/` directory (the isolated AI-skill payload), not the repo root:
