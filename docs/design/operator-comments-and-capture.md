@@ -362,7 +362,7 @@ Acceptance is not achieved until this scenario and the failure matrix are exerci
 - Target/agent: excluded paths, traversal/double encoding, outside-root links, stale snapshots, changed/moved/deleted pages, path reuse, dirty/staged interference, hooks altering committed tree, two consumers, stale-worker recovery, no-Git and upstream behavior, before/after-commit crashes and cancellation races.
 - Browser: desktop plus 320px mobile, keyboard/focus/status announcements, double submit, lost receipt, history rediscovery after reload with no stored receipt ID, history pagination and purged-record display, login expiration, capability HTML fallback, unavailable service, current result navigation, no service-worker/localStorage caching, and no private annotations/counts in static artifacts or a future review dashboard.
 - Shared identity: same fixtures for comments and #12 cover ID grammar, uniqueness, move/copy/delete, reordered items, lazy adoption, and fresh ID resolution rather than trusting pointer or index timestamps.
-- Existing regression: `node --test` on the CI Node 20/22 Ubuntu/macOS matrix; strict lint/search smoke test on a disposable starter root. Runtime stays dependency-free; no dependency/lockfile changes are needed for this design.
+- Existing regression: `node --test` on the CI Node 20/22 Ubuntu matrix; strict lint/search smoke test on a disposable starter root. Runtime stays dependency-free; no dependency/lockfile changes are needed for this design.
 
 ### Implementation slices proposed for review, not created as issues
 
