@@ -282,6 +282,12 @@
     if (next === 'comment' || next === 'capture') {
       // Each mode keeps its own in-memory draft; switching never discards one.
       if (!drafts[next]) drafts[next] = newDraft(next);
+      else if (next === 'comment') {
+        // A new page selection replaces the quote; keep the rest of the draft,
+        // including any pending submission that still needs to be retried.
+        var selected = pageSelection();
+        if (selected) drafts[next].quote = selected;
+      }
       draft = drafts[next];
     }
     mode = next;
@@ -292,12 +298,16 @@
     schedule(next === 'requests' ? 0 : 5000);
   }
 
+  function pageSelection() {
+    if (!window.getSelection) return '';
+    var current = window.getSelection();
+    var selection = String(current).trim().slice(0, 4000);
+    if (root && root.contains(current.anchorNode)) selection = '';
+    return selection;
+  }
+
   function newDraft(kind, empty) {
-    var selection = '';
-    if (kind === 'comment' && !empty && window.getSelection) {
-      selection = String(window.getSelection()).trim().slice(0, 4000);
-      if (root && root.contains(window.getSelection().anchorNode)) selection = '';
-    }
+    var selection = kind === 'comment' && !empty ? pageSelection() : '';
     return { mode: kind, requestId: uuid(), message: '', quote: selection, url: '', type: '' };
   }
 

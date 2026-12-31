@@ -9,7 +9,7 @@ Cockpit Kit is a global AI skill and script kit for operating a local-first know
 - Creates or links a starter Cockpit-compatible static HTML knowledge repo.
 - Lints pages against the Cockpit Kit page contract.
 - Generates a deterministic static search index.
-- Serves the local repo over a loopback-only HTTP server with token auth by default.
+- Serves the local repo over a loopback-only HTTP server with token auth by default, with optional passkey (WebAuthn) sign-in.
 - Optionally accepts operator page comments and captures through an opt-in write service.
 - Provides an advisory write lock so several agents can safely share one knowledge repo.
 
@@ -153,6 +153,35 @@ The file is read once at startup. The server refuses to start if the file is a s
 
 This is a lean first version of the [design](docs/design/operator-comments-and-capture.md); see its "MVP implementation status" section for what is deferred.
 
+## Users and credentials store
+
+`skill/lib/identity/store.mjs` keeps users (stable opaque id, display name, `owner` or `member` role) and their passkey credentials (credential id, COSE public key, signature counter, transports, created time, label) in one private JSON file per knowledge repo. Passkey sign-in (below) reads and updates it.
+
+- **Where:** `${XDG_STATE_HOME:-~/.local/state}/cockpit-kit/<repo-hash>/identity.json` by default. Override it with `serve.mjs --identity-store <path>` or `identity_store = "<path>"` in `.cockpit/serve.toml`. The path must be absolute (or start with `~/`) and must resolve outside the served root, comparing real paths; otherwise `serve.mjs` refuses to start.
+- **Behavior change:** this check runs at every `serve.mjs` start, with or without `--passkeys`, and it covers the default path. If the served root is at or above `$HOME` (or above `XDG_STATE_HOME`), `serve.mjs` now refuses to start. Serve a narrower root, or set `--identity-store` to a path outside the root.
+- **Safety:** writes are atomic (fsynced `0600` temp file, then rename), serialized by a short token lock, and capped at 1 MiB (`store_full`). Loading refuses symlinks and files with any group or world permission bit (`chmod 600`), and fails closed on anything invalid, including a store without exactly one `owner`. Error messages never include credential material.
+
+Schema, API, and error codes: [`docs/identity-store.md`](docs/identity-store.md).
+
+## Passkey sign-in (opt-in)
+
+`serve.mjs --passkeys` adds WebAuthn passkey registration and sign-in, with a small login page at `/auth/login/`. It is built on `node:crypto` with no dependencies and accepts a narrow subset: `none` attestation only, ES256 and RS256 only, user verification required, single-use two-minute challenges, and the signature counter rule.
+
+```bash
+node ~/.local/share/cockpit-kit/skill/scripts/serve.mjs --root /path/to/knowledge-repo --passkeys
+```
+
+- **Recovery token and first passkey:** the first `--passkeys` start in a terminal prints the owner's recovery token once (a non-interactive start tells you to run `--rotate-token` in a terminal instead). Store it offline: a password manager or paper, never the repo, shell history, or chat. Then open `/auth/login/`, and under **Create the owner** enter your name and the recovery token and add a passkey. Use `localhost`, not `127.0.0.1`, for passkeys. With `--passkeys` the per-start `?token=` URL and `cockpit_serve` cookie are not used at all.
+- **Sign in:** open `/auth/login/` and choose "Sign in with a passkey". Each sign-in, owner or member, gets its own server-side session (`cockpit_session` cookie: `HttpOnly`, `SameSite=Strict`, `Max-Age` equal to the lifetime, `Secure` on https, and named `__Host-cockpit_session` when every passkey origin is https). Only a hash of the session token is stored, in `sessions.json` next to the identity store.
+- **Recovery:** without a passkey at hand, the owner signs in with the recovery token ("Recover with the server token"). That recovery session lasts at most 12 hours and can revoke sessions and remove passkeys, but adding a passkey or creating an invite needs a fresh passkey confirmation (step-up, `--step-up-window`, default 5 minutes) from every session. Token sign-ins are rate limited and recorded (time and result only) under **Recovery activity**. `serve.mjs --passkeys --rotate-token` replaces the token and ends recovery sessions; `--recovery-enroll` handles a lost last passkey. See [`docs/recovery.md`](docs/recovery.md).
+- **Devices:** `/auth/settings/` lists your signed-in devices and lets you revoke any of them or sign out. The owner can also add a passkey, revoke any user's sessions, and remove their passkeys (except the owner's last one). Revoked and expired sessions are refused on the next request.
+- **Invites:** to let someone else sign in, the owner creates an invite under **Invites** on `/auth/settings/` and sends them the one-time link (`/auth/invite/#<token>`). They open it and create their own passkey, which makes them a member and signs them in. A link works once, expires after 24 hours (`--invite-lifetime`), and can be revoked while pending; only a hash of its token is stored, in `invites.json` next to the identity store, and the token stays in the URL fragment, so it never reaches server logs or referrers.
+- **Intents:** with `--write`, the owner's passkey or recovery session works on every `/api/cockpit/v1` route, with a CSRF token bound to that session; with `--passkeys` the server token does not. Member sessions can read pages but not use the intents API yet.
+- **Config:** `--rp-id <domain>` (default `localhost`), `--origin <origin>` (repeatable; default `http://localhost:<port>`), `--session-lifetime <duration>` (default `90d`), `--invite-lifetime <duration>` (default `24h`, at most `7d`), and `--step-up-window <duration>` (default `5m`, from `1m` to `60m`), command line only. Each origin must be the rp id or a subdomain of it, over https except for `localhost`. `--passkeys` needs auth, and it refuses an `identity_store` set in `.cockpit/serve.toml`; use `--identity-store` or the default.
+- **Safety:** the relying-party id and origins never come from request headers. Sign-in failures all return the same `401 sign_in_failed`, and failed attempts are rate limited. The login page has no inline script and is served with a strict Content-Security-Policy.
+
+Ceremonies, the supported subset, error codes, and the verifier API: [`docs/passkeys.md`](docs/passkeys.md). Sessions, the account API, and which routes accept a session: [`docs/sessions.md`](docs/sessions.md). Invite links, their lifecycle, and how the token stays out of logs: [`docs/invites.md`](docs/invites.md). The recovery token, step-up, rotation, the audit log, and losing every passkey: [`docs/recovery.md`](docs/recovery.md).
+
 ## Themes: Light, Dark, System
 
 The starter knowledge repo ships a light and a dark palette and a compact theme switcher on every starter page: three small icon buttons (System, Light, Dark) fixed in the top-right corner of the viewport.
@@ -164,6 +193,12 @@ The starter knowledge repo ships a light and a dark palette and a compact theme 
 - `cockpit.css` defines the palettes as custom-property token sets: `:root` / `:root[data-theme="light"]`, `:root[data-theme="dark"]`, and a `@media (prefers-color-scheme: dark)` block for System. Without JavaScript, pages still follow the operating system and the switcher stays hidden.
 
 When writing or rendering pages, use the tokens (`var(--bg)`, `var(--surface)`, `var(--ink)`, `var(--ink-soft)`, `var(--accent)`, `var(--rule)`, and so on) instead of literal colors so the page follows the theme. Add new color tokens to every theme block with the same name. To opt a page into the switcher, copy the `<head>` script tag and the `fieldset.theme-switch` markup (at the end of the `<nav>`) from a starter page; the stylesheet positions it. See the page contract for the full guidance.
+
+## External links
+
+Links to other sites open in a new tab with `rel="noopener noreferrer"`; links within the site stay in the same tab. The shared `cockpit-theme.js` applies this in the browser, including to links added after load, so pages need no extra markup. Links with a `download` attribute or a `target` other than `_blank` are left alone. An external link that already has `target="_blank"` keeps that target and gets `noopener noreferrer` added to its `rel`, unless it has `download` or is opted out with `data-same-tab`. To keep an external link in the same tab, add `data-same-tab` to the link or any element around it, and do not give the link its own `target="_blank"`.
+
+Existing sites pick this up by replacing their copy of `cockpit-theme.js` with the current one from `skill/templates/cockpit-root/`. Pages that already load the script do not need to be re-rendered.
 
 ## AI adapters
 
@@ -189,12 +224,16 @@ Check whitespace before committing:
 git diff --check
 ```
 
-The GitHub Actions workflow runs `node --test` on Ubuntu and macOS with Node 20 and 22.
+The GitHub Actions workflow runs `node --test` on Ubuntu with Node 20 and 22.
 
 ## Documentation
 
 - Page contract: [`skill/reference/page-contract.md`](skill/reference/page-contract.md)
-- Design (lean MVP implemented, hardening deferred): [Operator comments and capture lifecycle](docs/design/operator-comments-and-capture.md) ([#10](https://github.com/autojeremy/cockpit-kit/issues/10)).
+- Users and credentials store (schema and API): [`docs/identity-store.md`](docs/identity-store.md)
+- Passkey sign-in (ceremonies, supported subset, config, errors, verifier API): [`docs/passkeys.md`](docs/passkeys.md)
+- Per-device sessions (lifetime, cookie, list and revoke, settings page, intents routes): [`docs/sessions.md`](docs/sessions.md)
+- Invites (one-time links to enroll a member's passkey, lifecycle, routes, errors): [`docs/invites.md`](docs/invites.md)
+- Design (lean MVP implemented, hardening deferred): [Operator comments and capture lifecycle](docs/design/operator-comments-and-capture.md) ([autojeremy/cockpit-kit#10](https://github.com/autojeremy/cockpit-kit/issues/10)).
 
 ## Security
 

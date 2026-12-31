@@ -258,6 +258,21 @@ This section is guidance, not a lint requirement. The starter template supports 
 - The script stores the choice in `localStorage` under `cockpit-theme` (System removes the key) and sets `<html data-theme>` to `system`, `light`, or `dark`. Pages must not read or write that key for other purposes.
 - Links inside `<nav>` are still the only nav entries lint compares with `.cockpit/nav.toml`; the switcher contains no links and its text is excluded from the search index with the rest of the nav.
 
+## Guidance: external links
+
+This section is guidance, not a lint requirement. Pages that load `cockpit-theme.js` open links to other sites in a new tab; links within the site stay in the same tab. Write plain `<a href="https://example.com/">` links and let the script do the rest.
+
+- A link is external when its resolved URL is `http:` or `https:` and its origin (scheme, host, and port) differs from the page's. The script sets `target="_blank"` and adds `noopener` and `noreferrer` to `rel`, keeping existing tokens. Links added after load are covered.
+- An external link that already has `target="_blank"` (in any letter case) keeps that target and gets `noopener` and `noreferrer` added to `rel` in the same way, unless it is opted out with `data-same-tab` or has a `download` attribute.
+- The script leaves alone same-origin and relative links, `#` anchors, other schemes such as `mailto:` and `tel:`, links with a `download` attribute, and links that already have a `target` other than `_blank`.
+- To keep an external link in the same tab, put `data-same-tab` on the link or on any ancestor. The script never removes a `target="_blank"` written in the page, so leave that off:
+
+```html
+<a href="https://example.com/" data-same-tab>Example</a>
+```
+
+- Without JavaScript, external links open in the same tab.
+
 ## Valid Cockpit root
 
 A valid Cockpit root is a directory that contains a `.cockpit/` directory holding `.cockpit/sources.toml`. `sources.toml` is the one required manifest; it may be empty but must exist. `.cockpit/nav.toml` and `.cockpit/serve.toml` are optional. Write-capable scripts, `serve.mjs`, and `lint.mjs` validate this before operating on the root.
